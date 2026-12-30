@@ -1,0 +1,3 @@
+カードデータ更新方法
+１.  furuyoni_carddata.csvを更新したものに置き換える
+2.  update_data.batを実行する

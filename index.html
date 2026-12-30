@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ふるよに カード検索</title>
+<link rel="icon" href="favicon.ico">
+<style>
+:root{color-scheme:light dark;--bg:#f7f5f8;--fg:#251d2b;--line:#c9bfd0;--ac:#a8366a}
+@media(prefers-color-scheme:dark){:root{--bg:#1d1822;--fg:#eee8f1;--line:#4b4054;--ac:#ee8ab5}}
+body{margin:0;padding:16px;background:var(--bg);color:var(--fg);font:14px/1.6 "Yu Gothic UI",Meiryo,sans-serif}
+h1{font:600 20px "Yu Mincho",serif;margin:0 0 8px;color:var(--ac)}
+.sec{border-bottom:1px solid var(--line);padding:6px 0}
+.row{display:flex;gap:4px 14px;flex-wrap:wrap;align-items:center;margin:3px 0}
+.row>b{min-width:9.5em}
+label{white-space:nowrap}
+input,select,button{font:inherit;accent-color:var(--ac)}
+input[type=number]{width:4.5em}
+.gap{height:12px}
+.arrow{display:inline-block;vertical-align:top;border:1px solid var(--line);border-radius:6px;padding:4px 10px;margin:4px 8px 4px 0}
+#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-top:8px}
+.card{border:0;padding:0;background:none;cursor:pointer;color:inherit;content-visibility:auto;contain-intrinsic-size:auto 210px}
+.card[hidden]{display:none}
+.card img,dialog img{width:100%;display:block;border-radius:6px}
+.miss{border:1px dashed var(--line);border-radius:6px;aspect-ratio:5/7;display:grid;place-content:center;text-align:center;padding:4px;box-sizing:border-box}
+dialog{width:min(900px,94vw);max-height:94vh;box-sizing:border-box;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--fg);text-align:center}
+#big{width:min(360px,100%,42vh);margin:auto}
+#hist{display:flex;gap:10px;overflow-x:auto;margin-top:12px;justify-content:safe center}
+#hist figure{margin:0;flex:0 0 200px}
+#hist .now{color:var(--ac);font-weight:bold}
+</style>
+</head>
+<body>
+<h1>ふるよに カード検索</h1>
+<div id="form">
+<div class="sec row"><label>カード名 <input id="name" type="search" size="30"></label><button id="reset">条件をリセット</button></div>
+<div class="sec row" id="cur"></div>
+<div class="sec" id="basic"></div>
+<div class="sec" id="cost"></div>
+<div class="sec" id="dmg"></div>
+<div class="sec"><b>矢印効果</b><div id="arrows"></div><button id="add" title="OR条件を追加">＋</button></div>
+<div class="sec" id="tags"><b>タグ</b></div>
+</div>
+<p>ふるよに再演コモンズ/BakaFire,TOKIAME<br>URL： <a href="https://furuyoni.sekiseiro.com/re/add-contents/commons/" target="_blank" rel="noopener">https://furuyoni.sekiseiro.com/re/add-contents/commons/</a></p>
+<p id="count" aria-live="polite"></p>
+<div id="grid"></div>
+<dialog id="dlg"><form method="dialog"><button>閉じる</button></form><div id="big"></div><div id="hist"></div></dialog>
+<script src="data.js"></script>
+<script>
+const $=s=>document.querySelector(s);
+const el=(h)=>{const t=document.createElement('template');t.innerHTML=h.trim();return t.content.firstChild};
+function parseCSV(t){const R=[];let r=[],f='',q=false;
+ for(let i=0;i<t.length;i++){const c=t[i];
+  if(q){if(c=='"'){if(t[i+1]=='"'){f+='"';i++}else q=false}else f+=c}
+  else if(c=='"')q=true;else if(c==','){r.push(f);f=''}
+  else if(c=='\n'){r.push(f);R.push(r);r=[];f=''}else if(c!='\r')f+=c}
+ if(f||r.length){r.push(f);R.push(r)}
+ const h=R.shift();h[0]=h[0].replace('\uFEFF','');
+ return R.map(r=>Object.fromEntries(h.map((k,i)=>[k,r[i]||''])))}
+if(!window.CSV)$('#count').textContent='data.js がありません。update_data.bat を実行してください。';
+const data=parseCSV(window.CSV||'現行\n');
+const N=['①','②','③'];
+const uniq=a=>[...new Set(a.filter(v=>v))];
+const col=k=>uniq(data.map(d=>d[k]));
+const boxes=(g,list,on=[])=>list.map(v=>{const[val,txt]=Array.isArray(v)?v:[v,v];return`<label><input type="checkbox" data-g="${g}" value="${val}"${on.includes(val)?' checked':''}> ${txt}</label>`}).join('');
+const row=(t,h)=>`<div class="row"><b>${t}</b>${h}</div>`;
+const range=(g,t,extra=[])=>row(t,`<input type="number" min="0" id="${g}min" aria-label="${t}の下限">～<input type="number" min="0" id="${g}max" aria-label="${t}の上限">${extra.length?'<span>│</span>'+boxes(g,extra):''}`);
+$('#cur').innerHTML=boxes('現行',[['TRUE','現行カード'],['FALSE','過去のカード']],['TRUE']);
+$('#basic').innerHTML=[['メガミ',col('メガミ')],['メガミバージョン',['O','A1','A2']],['カード分類',['通常札','切札','追加札','その他']],['カードタイプ',['攻撃','行動','付与','不定']],['サブタイプ',['対応','全力','不定']]].map(([k,v])=>row(k,boxes(k,v)+(k=='サブタイプ'?`<span>(${boxes('疑似対応',['疑似対応'])})</span>`:''))).join('')+row('再起',boxes('再起',['再起','即再起'])+`<span>(${boxes('再起',['疑似再起'])})</span>`);
+$('#cost').innerHTML=range('flare','消費フレア',['X','時価'])+range('osame','納');
+$('#dmg').innerHTML=row('間合',boxes('maai',['0','1','2','3','4','5','6','7','8','9','10',['10~','11～'],'X']))+range('aura','オーラダメージ',['-','X'])+range('life','ライフダメージ',['-','X']);
+['隙 終端 超克 不可避 全力化','対応不可 対応不可(通常札) 対応不可(切札)','','攻撃力上昇 攻撃力バフ 距離拡大(遠) 距離拡大(近)','攻撃力デバフ 打ち消し ステップ 距離縮小(近)','','山札回復 集中力回復 ドロー 手札上限増加 再構成','達人の間合変更 切札回復 疑似対応 疑似再起','','山札破壊 集中力破壊 手札破壊 フレア破壊 畏縮','','《前進》 《後退》 《纏い》 《宿し》 《追加基本動作》','','魔法攻撃 効果攻撃 矢印効果'].forEach(s=>$('#tags').append(el(s?`<div class="row">${boxes('tag',s.split(' '))}</div>`:'<div class="gap"></div>')));
+const opts=a=>'<option value="">指定なし</option>'+a.map(v=>`<option>${v}</option>`).join('');
+const L=opts('ダスト 間合 自オーラ 自フレア 自ライフ 相オーラ 相フレア 相ライフ ゲーム外 自フロー ロスト'.split(' ')),Rr=L;
+function addArrow(){const b=el(`<div class="arrow"><div class="row"><select class="l" aria-label="矢印左">${L}</select><span class="sym">→</span><select class="r" aria-label="矢印右">${Rr}</select></div><div class="row">移動数 <input type="number" min="0" class="n">│<label><input type="checkbox" class="inf"> ∞</label></div><div class="row"><label>両矢印 <input type="checkbox" class="both"></label></div></div>`);
+ if($('#arrows').children.length){const x=el('<div class="row"><button>この条件を削除</button></div>');x.firstChild.onclick=()=>{b.remove();apply()};b.append(x)}
+ $('#arrows').append(b)}
+const checked=g=>[...document.querySelectorAll(`[data-g="${g}"]:checked`)].map(e=>e.value);
+const norm=s=>s.normalize('NFKC').toLowerCase().replace(/[ァ-ヶ]/g,c=>String.fromCharCode(c.charCodeAt(0)-96));
+function numTest(g){const a=$(`#${g}min`).value,b=$(`#${g}max`).value,x=checked(g);
+ if(a===''&&b===''&&!x.length)return null;
+ return v=>x.includes(v)||((a!==''||b!=='')&&/^\d+$/.test(v)&&(a===''||+v>=+a)&&(b===''||+v<=+b))}
+function arrowConds(){return[...document.querySelectorAll('.arrow')].map(b=>{const q=s=>b.querySelector(s);
+ const c={l:q('.l').value,r:q('.r').value,n:q('.n').value,inf:q('.inf').checked,both:q('.both').checked};q('.sym').textContent=c.both?'↔':'→';return c}).filter(c=>c.l||c.r||c.n!==''||c.inf||c.both)}
+function arrowHit(d,c){return N.some(n=>{const l=d['矢印左'+n],r=d['矢印右'+n],m=d['移動数'+n],two=d['両矢印'+n]=='TRUE';
+ if(!l&&!r)return false;
+ if(c.both&&!two)return false;
+ const fit=(a,b)=>(!c.l||c.l==a)&&(!c.r||c.r==b);
+ if(!fit(l,r)&&!(two&&fit(r,l)))return false;
+ if(c.n===''&&!c.inf)return true;
+ return (c.inf&&m=='∞')||(c.n!==''&&m!==''&&+m==+c.n)})}
+function apply(){
+ const word=norm($('#name').value.trim()),tests=[];
+ if(word)tests.push(d=>norm(d['カード名']).includes(word)||norm(d['ふりがな']).includes(word));
+ for(const k of ['現行','メガミ','メガミバージョン','カード分類','カードタイプ']){const s=checked(k);if(s.length)tests.push(d=>s.includes(d[k]))}
+ for(const[g,cols]of[['flare',['消費フレア']],['osame',['納']],['aura',N.map(n=>'オーラダメージ'+n)],['life',N.map(n=>'ライフダメージ'+n)]]){const f=numTest(g);if(f)tests.push(d=>cols.some(k=>f(d[k])))}
+ const tagged=(d,v)=>d['タグ'].split(',').includes(v);
+ const sb=checked('サブタイプ'),gt=checked('疑似対応').length;
+ if(sb.length||gt)tests.push(d=>sb.includes(d['サブタイプ'])||(gt&&tagged(d,'疑似対応')));
+ const sk=checked('再起');if(sk.length)tests.push(d=>sk.includes(d['再起'])||(sk.includes('疑似再起')&&tagged(d,'疑似再起')));
+ const m=checked('maai');
+ if(m.length)tests.push(d=>N.some(n=>d['間合'+n].split(',').some(v=>v!==''&&(m.includes(v)||(m.includes('10~')&&+v>10)))));
+ const t=checked('tag');if(t.length)tests.push(d=>d['タグ'].split(',').some(v=>t.includes(v)));
+ const a=arrowConds();if(a.length)tests.push(d=>a.some(c=>arrowHit(d,c)));
+ let n=0;data.forEach((d,i)=>{const ok=tests.every(f=>f(d));cards[i].hidden=!ok;if(ok)n++});
+ if(window.CSV)$('#count').textContent=n?`${n}枚`:'該当するカードがありません。条件を減らしてください。'}
+function picture(d){const img=new Image(),ext=['png','jpg','jpeg','webp'];let i=0;
+ img.loading='lazy';img.alt=d['カード名'];
+ img.onerror=()=>{if(++i<ext.length)img.src=`cards/${d['ファイル名']}.${ext[i]}`;else{const s=el('<div class="miss"></div>');s.textContent=`${d['カード名']}（画像なし）`;img.replaceWith(s)}};
+ img.src=`cards/${d['ファイル名']}.${ext[0]}`;return img}
+function show(d){$('#big').replaceChildren(picture(d));
+ $('#hist').replaceChildren(...[...new Map(data.filter(x=>x['カード番号']==d['カード番号']).map(x=>[x['更新'],x])).values()].sort((a,b)=>a['更新']-b['更新']).map(x=>{const f=el(`<figure><figcaption${x['更新']==d['更新']?' class="now"':''}>更新 ${x['更新']}</figcaption></figure>`);f.prepend(picture(x));return f}));
+ $('#dlg').showModal()}
+const cards=data.map(d=>{const b=el('<button class="card"></button>');b.append(picture(d));b.onclick=()=>show(d);return b});
+$('#grid').append(...cards);
+$('#dlg').onclick=e=>{if(e.target===$('#dlg'))$('#dlg').close()};
+$('#form').addEventListener('input',apply);
+$('#add').onclick=()=>addArrow();
+$('#reset').onclick=()=>{document.querySelectorAll('#form input').forEach(e=>{if(e.type=='checkbox')e.checked=e.dataset.g=='現行'&&e.value=='TRUE';else e.value=''});$('#arrows').replaceChildren();addArrow();apply()};
+addArrow();apply();
+</script>
+</body>
+</html>
